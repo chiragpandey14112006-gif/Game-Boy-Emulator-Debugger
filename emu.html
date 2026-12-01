@@ -1,0 +1,1362 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>DMG-01 // Cycle-Accurate Game Boy Emulator & Debugger</title>
+<style>
+  :root {
+    --bg: #0b0e14; --panel: #111622; --panel2: #161d2d; --border: #253047;
+    --text: #e2e8f0; --muted: #7c8ba5; --accent: #38bdf8; --ok: #34d399;
+    --warn: #fbbf24; --danger: #f87171; --lcd0: #9bbc0f; --lcd1: #8bac0f;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: var(--bg); color: var(--text); font-family: system-ui, -apple-system, sans-serif;
+    min-height: 100vh; display: flex; flex-direction: column; font-size: 13px;
+  }
+  header {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    padding: 10px 16px; background: var(--panel); border-bottom: 1px solid var(--border);
+    flex-wrap: wrap;
+  }
+  .brand { display: flex; align-items: center; gap: 10px; font-family: var(--mono); font-weight: 700; }
+  .badge { background: rgba(56,189,248,.14); color: var(--accent); border: 1px solid rgba(56,189,248,.35); padding: 2px 8px; border-radius: 999px; font-size: 11px; }
+  .toolbar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  button, select, input[type="text"] {
+    background: var(--panel2); color: var(--text); border: 1px solid var(--border);
+    padding: 6px 10px; border-radius: 6px; font-family: var(--mono); font-size: 12px; cursor: pointer;
+  }
+  button:hover { border-color: var(--accent); color: #fff; }
+  button.primary { background: rgba(56,189,248,.18); border-color: var(--accent); color: var(--accent); }
+  button.active { background: rgba(52,211,153,.18); border-color: var(--ok); color: var(--ok); }
+  main {
+    flex: 1; display: grid; grid-template-columns: minmax(380px, 460px) 1fr; gap: 12px; padding: 12px;
+  }
+  @media (max-width: 980px) { main { grid-template-columns: 1fr; } }
+  .col { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+  .card {
+    background: var(--panel); border: 1px solid var(--border); border-radius: 10px;
+    overflow: hidden; display: flex; flex-direction: column;
+  }
+  .card-hdr {
+    padding: 8px 12px; background: var(--panel2); border-bottom: 1px solid var(--border);
+    display: flex; align-items: center; justify-content: space-between;
+    font-family: var(--mono); font-size: 11px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted);
+  }
+  .bezel {
+    background: #1b202b; padding: 16px; display: flex; flex-direction: column; align-items: center; gap: 10px;
+  }
+  canvas#lcd {
+    width: 320px; height: 288px; image-rendering: pixelated; border: 4px solid #0a0d12;
+    border-radius: 4px; background: var(--lcd0); box-shadow: 0 0 28px rgba(0,0,0,.6);
+  }
+  .controls-grid {
+    display: flex; justify-content: space-between; align-items: center; width: 100%; padding: 4px 8px; gap: 12px;
+  }
+  .dpad { display: grid; grid-template-columns: repeat(3, 34px); grid-template-rows: repeat(3, 30px); gap: 3px; }
+  .dpad button { padding: 0; font-size: 12px; }
+  .ab-btns { display: flex; gap: 10px; align-items: center; }
+  .ab-btns button { width: 42px; height: 42px; border-radius: 50%; font-weight: 700; }
+  .sys-btns { display: flex; gap: 8px; }
+  .serial-out {
+    font-family: var(--mono); font-size: 12px; padding: 10px; min-height: 76px; max-height: 120px;
+    overflow-y: auto; background: #070a0f; color: var(--ok); white-space: pre-wrap;
+  }
+  .dbg-grid { display: grid; grid-template-columns: 1.2fr 1fr; gap: 12px; flex: 1; min-height: 440px; }
+  @media (max-width: 1200px) { .dbg-grid { grid-template-columns: 1fr; } }
+  .disasm { font-family: var(--mono); font-size: 12px; overflow-y: auto; max-height: 420px; padding: 6px 0; }
+  .d-row {
+    display: grid; grid-template-columns: 22px 58px 86px 1fr; padding: 3px 10px; cursor: pointer; align-items: center;
+  }
+  .d-row:hover { background: rgba(255,255,255,.04); }
+  .d-row.pc { background: rgba(56,189,248,.16); color: #fff; }
+  .d-row .bp { color: var(--danger); font-weight: 700; }
+  .d-row .bytes { color: var(--muted); font-size: 11px; }
+  .regs { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; padding: 10px; font-family: var(--mono); font-size: 12px; }
+  .reg-box {
+    background: var(--panel2); border: 1px solid var(--border); border-radius: 6px; padding: 6px 8px;
+    display: flex; justify-content: space-between;
+  }
+  .reg-k { color: var(--muted); }
+  .flags { display: flex; gap: 6px; padding: 0 10px 10px; font-family: var(--mono); font-size: 11px; }
+  .flag { padding: 3px 8px; border-radius: 4px; border: 1px solid var(--border); color: var(--muted); }
+  .flag.on { border-color: var(--ok); color: var(--ok); background: rgba(52,211,153,.12); }
+  .tabs { display: flex; gap: 4px; }
+  .tabs button { padding: 3px 8px; font-size: 11px; }
+  .mem-view { font-family: var(--mono); font-size: 11px; padding: 10px; overflow: auto; max-height: 220px; white-space: pre; line-height: 1.45; color: #cbd5e1; }
+  canvas#vram { image-rendering: pixelated; width: 256px; height: 192px; margin: 10px; border: 1px solid var(--border); background: #fff; }
+  .dropzone { border: 1px dashed var(--border); border-radius: 6px; padding: 6px 10px; font-size: 11px; color: var(--muted); text-align: center; }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <span>DMG-01 // SM83 EMULATOR</span>
+    <span class="badge" id="rom-title">BUILTIN DEMO</span>
+    <span class="badge" id="status-badge">RUNNING</span>
+  </div>
+  <div class="toolbar">
+    <button class="primary" id="btn-run">Pause</button>
+    <button id="btn-step">Step Op</button>
+    <button id="btn-scanline">Step Line</button>
+    <button id="btn-frame">Step Frame</button>
+    <button id="btn-reset">Reset</button>
+    <button id="btn-audio">Audio: OFF</button>
+    <select id="rom-select">
+      <option value="demo">Built-in Homebrew Demo</option>
+      <option value="cpu_smoke">Built-in CPU Sanity ROM</option>
+    </select>
+    <label style="cursor:pointer"><input type="file" id="rom-file" accept=".gb,.gbc,.bin" hidden><span style="display:inline-block;padding:6px 10px;background:var(--panel2);border:1px solid var(--border);border-radius:6px;font-family:var(--mono);font-size:12px;">Load .gb ROM</span></label>
+  </div>
+</header>
+
+<main>
+  <section class="col">
+    <div class="card">
+      <div class="card-hdr">
+        <span>LCD 160x144 (DMG-01)</span>
+        <span id="fps-lbl">0 FPS | LY=0</span>
+      </div>
+      <div class="bezel">
+        <canvas id="lcd" width="160" height="144"></canvas>
+        <div class="controls-grid">
+          <div class="dpad">
+            <div></div><button data-btn="up">▲</button><div></div>
+            <button data-btn="left">◀</button><div></div><button data-btn="right">▶</button>
+            <div></div><button data-btn="down">▼</button><div></div>
+          </div>
+          <div class="sys-btns">
+            <button data-btn="select">SEL</button>
+            <button data-btn="start">STA</button>
+          </div>
+          <div class="ab-btns">
+            <button data-btn="b">B</button>
+            <button data-btn="a">A</button>
+          </div>
+        </div>
+        <div class="dropzone" id="dropzone">Drop any .gb ROM here (Supports ROM-Only, MBC1, MBC3; Blargg test ROMs supported) — Keys: Arrows, Z=A, X=B, Enter=Start, Shift=Select</div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-hdr">
+        <span>Serial Link Output (SB/SC 0xFF01)</span>
+        <button id="btn-clear-serial" style="padding:2px 6px;font-size:10px">Clear</button>
+      </div>
+      <div class="serial-out" id="serial-out">Waiting for serial output...</div>
+    </div>
+  </section>
+
+  <section class="col">
+    <div class="dbg-grid">
+      <div class="card">
+        <div class="card-hdr">
+          <span>SM83 Disassembler (Click row to toggle Breakpoint)</span>
+          <span style="display:flex;gap:4px;align-items:center">
+            <input type="text" id="bp-input" placeholder="0x0150" style="width:74px;padding:2px 6px;font-size:11px">
+            <button id="btn-add-bp" style="padding:2px 8px;font-size:11px">+BP</button>
+          </span>
+        </div>
+        <div class="disasm" id="disasm"></div>
+      </div>
+
+      <div class="card">
+        <div class="card-hdr"><span>CPU / PPU / Timer State</span><span id="cyc-lbl">0 M-cyc</span></div>
+        <div class="regs" id="regs"></div>
+        <div class="flags" id="flags"></div>
+        <div class="card-hdr" style="border-top:1px solid var(--border)"><span>Breakpoints</span><button id="btn-clear-bp" style="padding:2px 6px;font-size:10px">Clear</button></div>
+        <div id="bp-list" style="padding:8px 10px;font-family:var(--mono);font-size:11px;color:var(--muted)">None set</div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-hdr">
+        <span>Inspector</span>
+        <div class="tabs">
+          <button class="active" data-tab="hex">Memory Hex</button>
+          <button data-tab="vram">VRAM Tiles (0x8000)</button>
+          <button data-tab="oam">OAM Sprites</button>
+        </div>
+      </div>
+      <div id="tab-hex" class="mem-view"></div>
+      <canvas id="vram" width="128" height="96" style="display:none"></canvas>
+      <div id="tab-oam" class="mem-view" style="display:none"></div>
+    </div>
+  </section>
+</main>
+
+<script id="gb-core">
+(function (root) {
+  'use strict';
+
+  const DMG_PALETTE = [0xFF0FBC9B, 0xFF0FAC8B, 0xFF306230, 0xFF0F380F]; // ABGR little-endian RGBA
+  const DMG_PALETTE_RGBA = [
+    [155, 188, 15, 255],
+    [139, 172, 15, 255],
+    [48, 98, 48, 255],
+    [15, 56, 15, 255]
+  ];
+
+  // Timer falling-edge bit of 16-bit internal DIV counter for TAC[1:0]
+  const TAC_BITS = [9, 3, 5, 7];
+
+  class Cartridge {
+    constructor(romBytes) {
+      this.rom = romBytes instanceof Uint8Array ? romBytes : new Uint8Array(romBytes);
+      this.type = this.rom.length > 0x147 ? this.rom[0x147] : 0;
+      this.ramSizeCode = this.rom.length > 0x149 ? this.rom[0x149] : 0;
+      const ramSizes = [0, 2048, 8192, 32768, 131072, 65536];
+      this.ram = new Uint8Array(ramSizes[this.ramSizeCode] || 8192);
+      this.mbc = (this.type >= 1 && this.type <= 3) ? 1 : (this.type >= 0x0F && this.type <= 0x13) ? 3 : 0;
+      this.romBank = 1;
+      this.ramBank = 0;
+      this.ramEnable = false;
+      this.mbc1Mode = 0;
+      this.title = '';
+      for (let i = 0x134; i <= 0x143 && i < this.rom.length; i++) {
+        const c = this.rom[i];
+        if (c === 0) break;
+        if (c >= 32 && c < 127) this.title += String.fromCharCode(c);
+      }
+      this.title = this.title.trim() || 'UNTITLED';
+    }
+
+    readRom(addr) {
+      if (addr < 0x4000) {
+        let bank = 0;
+        if (this.mbc === 1 && this.mbc1Mode === 1) bank = (this.ramBank << 5) & 0x7F;
+        const idx = (bank * 0x4000 + addr) % Math.max(this.rom.length, 1);
+        return idx < this.rom.length ? this.rom[idx] : 0xFF;
+      }
+      let bank = this.romBank;
+      if (this.mbc === 1) {
+        bank |= (this.ramBank << 5);
+        if ((bank & 0x1F) === 0) bank += 1;
+      }
+      const idx = (bank * 0x4000 + (addr - 0x4000)) % Math.max(this.rom.length, 1);
+      return idx < this.rom.length ? this.rom[idx] : 0xFF;
+    }
+
+    writeRom(addr, val) {
+      if (this.mbc === 0) return;
+      if (addr < 0x2000) {
+        this.ramEnable = (val & 0x0F) === 0x0A;
+      } else if (addr < 0x4000) {
+        if (this.mbc === 1) {
+          this.romBank = val & 0x1F;
+          if (this.romBank === 0) this.romBank = 1;
+        } else if (this.mbc === 3) {
+          this.romBank = val & 0x7F;
+          if (this.romBank === 0) this.romBank = 1;
+        }
+      } else if (addr < 0x6000) {
+        this.ramBank = val & 0x03;
+      } else if (addr < 0x8000) {
+        this.mbc1Mode = val & 0x01;
+      }
+    }
+
+    readRam(addr) {
+      if (!this.ramEnable || this.ram.length === 0) return 0xFF;
+      const bank = (this.mbc === 1 && this.mbc1Mode === 0) ? 0 : (this.ramBank & 0x03);
+      return this.ram[(bank * 0x2000 + (addr - 0xA000)) % this.ram.length];
+    }
+
+    writeRam(addr, val) {
+      if (!this.ramEnable || this.ram.length === 0) return;
+      const bank = (this.mbc === 1 && this.mbc1Mode === 0) ? 0 : (this.ramBank & 0x03);
+      this.ram[(bank * 0x2000 + (addr - 0xA000)) % this.ram.length] = val;
+    }
+  }
+
+  class APU {
+    constructor() {
+      this.enabled = false;
+      this.regs = new Uint8Array(0x30);
+      this.waveRam = new Uint8Array(16);
+      this.phase1 = 0; this.phase2 = 0; this.phase3 = 0; this.lfsr = 0x7FFF; this.noiseAcc = 0;
+      this.ctx = null; this.node = null;
+    }
+    read(addr) {
+      if (addr >= 0xFF30 && addr <= 0xFF3F) return this.waveRam[addr - 0xFF30];
+      const masks = [
+        0x80,0x3F,0x00,0xFF,0xBF, 0xFF,0x3F,0x00,0xFF,0xBF,
+        0x7F,0xFF,0x9F,0xFF,0xBF, 0xFF,0xFF,0x00,0x00,0xBF,
+        0x00,0x00,0x70
+      ];
+      const idx = addr - 0xFF10;
+      if (idx === 0x16) return (this.regs[0x16] & 0x80) | 0x70;
+      if (idx >= 0 && idx < masks.length) return this.regs[idx] | masks[idx];
+      return 0xFF;
+    }
+    write(addr, val) {
+      if (addr >= 0xFF30 && addr <= 0xFF3F) { this.waveRam[addr - 0xFF30] = val; return; }
+      const idx = addr - 0xFF10;
+      if (idx >= 0 && idx < this.regs.length) this.regs[idx] = val;
+    }
+    sample(sampleRate) {
+      if (!(this.regs[0x16] & 0x80)) return 0;
+      let mix = 0;
+      // Channel 1 Pulse
+      if (this.regs[0x14 - 0x10] & 0x80 || (this.regs[2] & 0xF8)) {
+        const f1 = 131072 / (2048 - (((this.regs[4] & 7) << 8) | this.regs[3]));
+        const vol1 = (this.regs[2] >> 4) / 15;
+        if (vol1 > 0 && f1 > 20 && f1 < 16000) {
+          this.phase1 = (this.phase1 + f1 / sampleRate) % 1;
+          const duty = [0.125, 0.25, 0.5, 0.75][(this.regs[1] >> 6) & 3];
+          mix += (this.phase1 < duty ? 1 : -1) * vol1 * 0.25;
+        }
+      }
+      // Channel 2 Pulse
+      if (this.regs[7] & 0xF8) {
+        const f2 = 131072 / (2048 - (((this.regs[9] & 7) << 8) | this.regs[8]));
+        const vol2 = (this.regs[7] >> 4) / 15;
+        if (vol2 > 0 && f2 > 20 && f2 < 16000) {
+          this.phase2 = (this.phase2 + f2 / sampleRate) % 1;
+          const duty = [0.125, 0.25, 0.5, 0.75][(this.regs[6] >> 6) & 3];
+          mix += (this.phase2 < duty ? 1 : -1) * vol2 * 0.25;
+        }
+      }
+      // Channel 3 Wave
+      if (this.regs[10] & 0x80) {
+        const f3 = 65536 / (2048 - (((this.regs[14] & 7) << 8) | this.regs[13]));
+        const shift = [4, 0, 1, 2][(this.regs[12] >> 5) & 3];
+        if (shift < 4 && f3 > 20 && f3 < 16000) {
+          this.phase3 = (this.phase3 + f3 / sampleRate) % 1;
+          const sIdx = Math.floor(this.phase3 * 32) & 31;
+          const b = this.waveRam[sIdx >> 1];
+          const nib = (sIdx & 1) ? (b & 0xF) : (b >> 4);
+          mix += (((nib >> shift) / 7.5) - 1) * 0.22;
+        }
+      }
+      // Channel 4 Noise
+      const vol4 = (this.regs[17] >> 4) / 15;
+      if (vol4 > 0) {
+        const r = this.regs[18] & 7;
+        const s = (this.regs[18] >> 4) & 0xF;
+        const fn = 524288 / (r === 0 ? 0.5 : r) / (1 << (s + 1));
+        this.noiseAcc += Math.min(fn, sampleRate) / sampleRate;
+        if (this.noiseAcc >= 1) {
+          this.noiseAcc -= 1;
+          const x = (this.lfsr ^ (this.lfsr >> 1)) & 1;
+          this.lfsr = (this.lfsr >> 1) | (x << 14);
+          if (this.regs[18] & 8) this.lfsr = (this.lfsr & ~0x40) | (x << 6);
+        }
+        mix += ((this.lfsr & 1) ? -1 : 1) * vol4 * 0.18;
+      }
+      return Math.max(-0.8, Math.min(0.8, mix));
+    }
+  }
+
+  class GameBoy {
+    constructor(romBytes, onSerial = null) {
+      this.cart = new Cartridge(romBytes);
+      this.onSerial = onSerial;
+      this.vram = new Uint8Array(0x2000);
+      this.wram = new Uint8Array(0x2000);
+      this.oam = new Uint8Array(0xA0);
+      this.hram = new Uint8Array(0x7F);
+      this.apu = new APU();
+
+      // Screen RGBA buffer (160x144)
+      this.frameBuffer = new Uint8ClampedArray(160 * 144 * 4);
+      this.frameReady = false;
+      this.serialLog = '';
+      this.breakpoints = new Set();
+
+      this.reset();
+    }
+
+    reset() {
+      // Post-bootrom DMG state
+      this.A = 0x01; this.F = 0xB0;
+      this.B = 0x00; this.C = 0x13;
+      this.D = 0x00; this.E = 0xD8;
+      this.H = 0x01; this.L = 0x4D;
+      this.SP = 0xFFFE; this.PC = 0x0100;
+      this.IME = false; this.eiDelay = 0;
+      this.halted = false; this.haltBug = false; this.stopped = false;
+
+      this.vram.fill(0); this.wram.fill(0); this.oam.fill(0); this.hram.fill(0);
+      this.joypMask = 0xFF; // bits 0..3 dirs, 4..7 buttons (1=released)
+      this.joypSelect = 0x30;
+      this.sb = 0; this.sc = 0x7E;
+      this.divCounter = 0xABCC;
+      this.tima = 0; this.tma = 0; this.tac = 0xF8;
+      this.prevTimerSignal = 0;
+      this.timaOverflowDelay = 0;
+      this.iflag = 0xE1; this.ie = 0x00;
+
+      // PPU registers
+      this.lcdc = 0x91; this.stat = 0x85;
+      this.scy = 0; this.scx = 0; this.ly = 0; this.lyc = 0;
+      this.bgp = 0xFC; this.obp0 = 0xFF; this.obp1 = 0xFF;
+      this.wy = 0; this.wx = 0; this.winLine = 0;
+      this.ppuDots = 0; this.ppuMode = 2; this.statIrqLine = false;
+
+      this.mCycles = 0;
+      this.frameCount = 0;
+      this.frameBuffer.fill(255);
+    }
+
+    // ---- Flag helpers ----
+    get fZ() { return (this.F >> 7) & 1; }
+    get fN() { return (this.F >> 6) & 1; }
+    get fH() { return (this.F >> 5) & 1; }
+    get fC() { return (this.F >> 4) & 1; }
+    setFlags(z, n, h, c) {
+      this.F = ((z ? 1 : 0) << 7) | ((n ? 1 : 0) << 6) | ((h ? 1 : 0) << 5) | ((c ? 1 : 0) << 4);
+    }
+
+    setButton(name, pressed) {
+      const map = { right: 0, left: 1, up: 2, down: 3, a: 4, b: 5, select: 6, start: 7 };
+      const bit = map[name];
+      if (bit === undefined) return;
+      if (pressed) {
+        const wasUp = (this.joypMask >> bit) & 1;
+        this.joypMask &= ~(1 << bit);
+        if (wasUp) this.iflag |= 0x10;
+      } else {
+        this.joypMask |= (1 << bit);
+      }
+    }
+
+    // ---- MMU raw read/write (0-cycle peek used by debugger & CPU) ----
+    peek(addr) {
+      addr &= 0xFFFF;
+      if (addr < 0x8000) return this.cart.readRom(addr);
+      if (addr < 0xA000) return this.vram[addr - 0x8000];
+      if (addr < 0xC000) return this.cart.readRam(addr);
+      if (addr < 0xE000) return this.wram[addr - 0xC000];
+      if (addr < 0xFE00) return this.wram[addr - 0xE000];
+      if (addr < 0xFEA0) return this.oam[addr - 0xFE00];
+      if (addr < 0xFF00) return 0x00;
+      if (addr === 0xFF00) {
+        let res = 0xC0 | (this.joypSelect & 0x30) | 0x0F;
+        if (!(this.joypSelect & 0x10)) res &= (0xF0 | (this.joypMask & 0x0F));
+        if (!(this.joypSelect & 0x20)) res &= (0xF0 | ((this.joypMask >> 4) & 0x0F));
+        return res;
+      }
+      if (addr === 0xFF01) return this.sb;
+      if (addr === 0xFF02) return this.sc | 0x7E;
+      if (addr === 0xFF04) return (this.divCounter >> 8) & 0xFF;
+      if (addr === 0xFF05) return this.tima;
+      if (addr === 0xFF06) return this.tma;
+      if (addr === 0xFF07) return this.tac | 0xF8;
+      if (addr === 0xFF0F) return this.iflag | 0xE0;
+      if (addr >= 0xFF10 && addr <= 0xFF3F) return this.apu.read(addr);
+      if (addr === 0xFF40) return this.lcdc;
+      if (addr === 0xFF41) {
+        const mode = (this.lcdc & 0x80) ? this.ppuMode : 0;
+        const eq = (this.lcdc & 0x80) && (this.ly === this.lyc) ? 4 : 0;
+        return 0x80 | (this.stat & 0x78) | eq | mode;
+      }
+      if (addr === 0xFF42) return this.scy;
+      if (addr === 0xFF43) return this.scx;
+      if (addr === 0xFF44) return (this.lcdc & 0x80) ? this.ly : 0;
+      if (addr === 0xFF45) return this.lyc;
+      if (addr === 0xFF47) return this.bgp;
+      if (addr === 0xFF48) return this.obp0;
+      if (addr === 0xFF49) return this.obp1;
+      if (addr === 0xFF4A) return this.wy;
+      if (addr === 0xFF4B) return this.wx;
+      if (addr >= 0xFF80 && addr < 0xFFFF) return this.hram[addr - 0xFF80];
+      if (addr === 0xFFFF) return this.ie;
+      return 0xFF;
+    }
+
+    memWrite(addr, val) {
+      addr &= 0xFFFF; val &= 0xFF;
+      if (addr < 0x8000) { this.cart.writeRom(addr, val); return; }
+      if (addr < 0xA000) { this.vram[addr - 0x8000] = val; return; }
+      if (addr < 0xC000) { this.cart.writeRam(addr, val); return; }
+      if (addr < 0xE000) { this.wram[addr - 0xC000] = val; return; }
+      if (addr < 0xFE00) { this.wram[addr - 0xE000] = val; return; }
+      if (addr < 0xFEA0) { this.oam[addr - 0xFE00] = val; return; }
+      if (addr < 0xFF00) return;
+      if (addr === 0xFF00) { this.joypSelect = val & 0x30; return; }
+      if (addr === 0xFF01) { this.sb = val; return; }
+      if (addr === 0xFF02) {
+        this.sc = val;
+        if ((val & 0x81) === 0x81) {
+          const ch = String.fromCharCode(this.sb);
+          this.serialLog += ch;
+          if (this.onSerial) this.onSerial(ch, this.serialLog);
+          this.sb = 0xFF;
+          this.sc &= 0x7F;
+          this.iflag |= 0x08;
+        }
+        return;
+      }
+      if (addr === 0xFF04) {
+        this.divCounter = 0;
+        this._checkTimerEdge();
+        return;
+      }
+      if (addr === 0xFF05) { this.tima = val; return; }
+      if (addr === 0xFF06) { this.tma = val; return; }
+      if (addr === 0xFF07) {
+        this.tac = val & 0x07;
+        this._checkTimerEdge();
+        return;
+      }
+      if (addr === 0xFF0F) { this.iflag = val & 0x1F; return; }
+      if (addr >= 0xFF10 && addr <= 0xFF3F) { this.apu.write(addr, val); return; }
+      if (addr === 0xFF40) {
+        const wasOn = (this.lcdc & 0x80) !== 0;
+        const nowOn = (val & 0x80) !== 0;
+        this.lcdc = val;
+        if (wasOn && !nowOn) { this.ly = 0; this.ppuDots = 0; this.ppuMode = 0; this.winLine = 0; }
+        else if (!wasOn && nowOn) { this.ppuDots = 0; this.ppuMode = 2; this._updateStatIrq(); }
+        return;
+      }
+      if (addr === 0xFF41) { this.stat = (val & 0x78); this._updateStatIrq(); return; }
+      if (addr === 0xFF42) { this.scy = val; return; }
+      if (addr === 0xFF43) { this.scx = val; return; }
+      if (addr === 0xFF45) { this.lyc = val; this._updateStatIrq(); return; }
+      if (addr === 0xFF46) {
+        const base = val << 8;
+        for (let i = 0; i < 0xA0; i++) this.oam[i] = this.peek(base + i);
+        return;
+      }
+      if (addr === 0xFF47) { this.bgp = val; return; }
+      if (addr === 0xFF48) { this.obp0 = val; return; }
+      if (addr === 0xFF49) { this.obp1 = val; return; }
+      if (addr === 0xFF4A) { this.wy = val; return; }
+      if (addr === 0xFF4B) { this.wx = val; return; }
+      if (addr >= 0xFF80 && addr < 0xFFFF) { this.hram[addr - 0xFF80] = val; return; }
+      if (addr === 0xFFFF) { this.ie = val & 0x1F; }
+    }
+
+    // ---- Cycle-accurate Timer + PPU step per M-cycle (4 T-cycles) ----
+    _checkTimerEdge() {
+      const bit = TAC_BITS[this.tac & 3];
+      const sig = ((this.tac & 4) && ((this.divCounter >> bit) & 1)) ? 1 : 0;
+      if (this.prevTimerSignal === 1 && sig === 0) {
+        this.tima = (this.tima + 1) & 0xFF;
+        if (this.tima === 0) {
+          this.tima = this.tma;
+          this.iflag |= 0x04;
+        }
+      }
+      this.prevTimerSignal = sig;
+    }
+
+    tickM() {
+      this.mCycles++;
+      // Step DIV 4 T-cycles cleanly
+      for (let t = 0; t < 4; t++) {
+        this.divCounter = (this.divCounter + 1) & 0xFFFF;
+        this._checkTimerEdge();
+      }
+      if (this.lcdc & 0x80) this._stepPPU(4);
+    }
+
+    _updateStatIrq() {
+      if (!(this.lcdc & 0x80)) { this.statIrqLine = false; return; }
+      const cond =
+        ((this.stat & 0x40) && this.ly === this.lyc) ||
+        ((this.stat & 0x08) && this.ppuMode === 0) ||
+        ((this.stat & 0x10) && this.ppuMode === 1) ||
+        ((this.stat & 0x20) && this.ppuMode === 2);
+      if (cond && !this.statIrqLine) this.iflag |= 0x02;
+      this.statIrqLine = Boolean(cond);
+    }
+
+    _stepPPU(dots) {
+      this.ppuDots += dots;
+      if (this.ly < 144) {
+        if (this.ppuDots < 80) {
+          if (this.ppuMode !== 2) { this.ppuMode = 2; this._updateStatIrq(); }
+        } else if (this.ppuDots < 252) {
+          if (this.ppuMode !== 3) { this.ppuMode = 3; this._updateStatIrq(); }
+        } else if (this.ppuDots < 456) {
+          if (this.ppuMode !== 0) {
+            this.ppuMode = 0;
+            this._renderScanline(this.ly);
+            this._updateStatIrq();
+          }
+        }
+      }
+      if (this.ppuDots >= 456) {
+        this.ppuDots -= 456;
+        this.ly++;
+        if (this.ly === 144) {
+          this.ppuMode = 1;
+          this.iflag |= 0x01;
+          this.frameReady = true;
+          this.frameCount++;
+        } else if (this.ly > 153) {
+          this.ly = 0;
+          this.winLine = 0;
+          this.ppuMode = 2;
+        }
+        this._updateStatIrq();
+      }
+    }
+
+    _renderScanline(y) {
+      const rowOff = y * 160;
+      const bgColors = new Uint8Array(160);
+      const bgWinOn = (this.lcdc & 0x01) !== 0;
+      const winOn = bgWinOn && (this.lcdc & 0x20) && y >= this.wy && this.wx <= 166;
+      let drewWin = false;
+
+      for (let x = 0; x < 160; x++) {
+        let colorId = 0;
+        if (bgWinOn) {
+          let mapBase, tx, ty, px, py;
+          if (winOn && x >= this.wx - 7) {
+            drewWin = true;
+            mapBase = (this.lcdc & 0x40) ? 0x1C00 : 0x1800;
+            px = x - (this.wx - 7);
+            py = this.winLine;
+          } else {
+            mapBase = (this.lcdc & 0x08) ? 0x1C00 : 0x1800;
+            px = (x + this.scx) & 0xFF;
+            py = (y + this.scy) & 0xFF;
+          }
+          tx = px >> 3; ty = py >> 3;
+          const tileIdx = this.vram[mapBase + ty * 32 + tx];
+          const tileAddr = (this.lcdc & 0x10)
+            ? (tileIdx * 16)
+            : (0x1000 + ((tileIdx << 24) >> 24) * 16);
+          const lineOff = tileAddr + ((py & 7) << 1);
+          const bit = 7 - (px & 7);
+          colorId = (((this.vram[lineOff + 1] >> bit) & 1) << 1) | ((this.vram[lineOff] >> bit) & 1);
+        }
+        bgColors[x] = colorId;
+        const shade = (this.bgp >> (colorId << 1)) & 3;
+        const rgba = DMG_PALETTE_RGBA[shade];
+        const p = (rowOff + x) << 2;
+        this.frameBuffer[p] = rgba[0]; this.frameBuffer[p+1] = rgba[1];
+        this.frameBuffer[p+2] = rgba[2]; this.frameBuffer[p+3] = 255;
+      }
+      if (drewWin) this.winLine++;
+
+      // OAM Sprites (up to 10 per line)
+      if (!(this.lcdc & 0x02)) return;
+      const h = (this.lcdc & 0x04) ? 16 : 8;
+      const sprites = [];
+      for (let i = 0; i < 40 && sprites.length < 10; i++) {
+        const sy = this.oam[i * 4] - 16;
+        if (y >= sy && y < sy + h) {
+          sprites.push({ x: this.oam[i*4+1] - 8, y: sy, tile: this.oam[i*4+2], attr: this.oam[i*4+3], oamIdx: i });
+        }
+      }
+      sprites.sort((a, b) => (a.x !== b.x) ? (b.x - a.x) : (b.oamIdx - a.oamIdx));
+      for (const sp of sprites) {
+        let row = y - sp.y;
+        if (sp.attr & 0x40) row = h - 1 - row;
+        const tnum = (h === 16) ? (sp.tile & 0xFE) : sp.tile;
+        const addr = tnum * 16 + row * 2;
+        const lo = this.vram[addr], hi = this.vram[addr + 1];
+        const pal = (sp.attr & 0x10) ? this.obp1 : this.obp0;
+        for (let px = 0; px < 8; px++) {
+          const sx = sp.x + px;
+          if (sx < 0 || sx >= 160) continue;
+          const bit = (sp.attr & 0x20) ? px : (7 - px);
+          const cid = (((hi >> bit) & 1) << 1) | ((lo >> bit) & 1);
+          if (cid === 0) continue;
+          if ((sp.attr & 0x80) && bgColors[sx] !== 0) continue;
+          const shade = (pal >> (cid << 1)) & 3;
+          const rgba = DMG_PALETTE_RGBA[shade];
+          const p = (rowOff + sx) << 2;
+          this.frameBuffer[p] = rgba[0]; this.frameBuffer[p+1] = rgba[1];
+          this.frameBuffer[p+2] = rgba[2]; this.frameBuffer[p+3] = 255;
+        }
+      }
+    }
+
+    // ---- Cycle-accurate CPU Memory Access ----
+    read8(addr) { this.tickM(); return this.peek(addr); }
+    write8(addr, val) { this.tickM(); this.memWrite(addr, val); }
+    fetch8() {
+      const v = this.read8(this.PC);
+      if (this.haltBug) this.haltBug = false;
+      else this.PC = (this.PC + 1) & 0xFFFF;
+      return v;
+    }
+    fetch16() { const lo = this.fetch8(); return lo | (this.fetch8() << 8); }
+    push16(v) {
+      this.tickM();
+      this.SP = (this.SP - 1) & 0xFFFF; this.write8(this.SP, (v >> 8) & 0xFF);
+      this.SP = (this.SP - 1) & 0xFFFF; this.write8(this.SP, v & 0xFF);
+    }
+    pop16() {
+      const lo = this.read8(this.SP); this.SP = (this.SP + 1) & 0xFFFF;
+      const hi = this.read8(this.SP); this.SP = (this.SP + 1) & 0xFFFF;
+      return (hi << 8) | lo;
+    }
+
+    // ---- Register file indexing ----
+    getR8(idx) {
+      switch (idx) {
+        case 0: return this.B; case 1: return this.C; case 2: return this.D; case 3: return this.E;
+        case 4: return this.H; case 5: return this.L; case 6: return this.read8((this.H << 8) | this.L);
+        case 7: return this.A;
+      }
+    }
+    setR8(idx, v) {
+      v &= 0xFF;
+      switch (idx) {
+        case 0: this.B = v; break; case 1: this.C = v; break; case 2: this.D = v; break; case 3: this.E = v; break;
+        case 4: this.H = v; break; case 5: this.L = v; break; case 6: this.write8((this.H << 8) | this.L, v); break;
+        case 7: this.A = v; break;
+      }
+    }
+    getR16(idx) {
+      if (idx === 0) return (this.B << 8) | this.C;
+      if (idx === 1) return (this.D << 8) | this.E;
+      if (idx === 2) return (this.H << 8) | this.L;
+      return this.SP;
+    }
+    setR16(idx, v) {
+      v &= 0xFFFF;
+      if (idx === 0) { this.B = v >> 8; this.C = v & 0xFF; }
+      else if (idx === 1) { this.D = v >> 8; this.E = v & 0xFF; }
+      else if (idx === 2) { this.H = v >> 8; this.L = v & 0xFF; }
+      else this.SP = v;
+    }
+    getR16Stk(idx) { return idx === 3 ? ((this.A << 8) | this.F) : this.getR16(idx); }
+    setR16Stk(idx, v) {
+      if (idx === 3) { this.A = (v >> 8) & 0xFF; this.F = v & 0xF0; }
+      else this.setR16(idx, v);
+    }
+
+    // ---- ALU Operations ----
+    alu(op, val) {
+      val &= 0xFF;
+      const a = this.A;
+      if (op === 0) { // ADD
+        const r = a + val;
+        this.setFlags((r & 0xFF) === 0, 0, ((a & 0xF) + (val & 0xF)) > 0xF, r > 0xFF);
+        this.A = r & 0xFF;
+      } else if (op === 1) { // ADC
+        const c = this.fC; const r = a + val + c;
+        this.setFlags((r & 0xFF) === 0, 0, ((a & 0xF) + (val & 0xF) + c) > 0xF, r > 0xFF);
+        this.A = r & 0xFF;
+      } else if (op === 2) { // SUB
+        const r = a - val;
+        this.setFlags((r & 0xFF) === 0, 1, (a & 0xF) < (val & 0xF), a < val);
+        this.A = r & 0xFF;
+      } else if (op === 3) { // SBC
+        const c = this.fC; const r = a - val - c;
+        this.setFlags((r & 0xFF) === 0, 1, (a & 0xF) < ((val & 0xF) + c), r < 0);
+        this.A = r & 0xFF;
+      } else if (op === 4) { // AND
+        this.A = a & val; this.setFlags(this.A === 0, 0, 1, 0);
+      } else if (op === 5) { // XOR
+        this.A = a ^ val; this.setFlags(this.A === 0, 0, 0, 0);
+      } else if (op === 6) { // OR
+        this.A = a | val; this.setFlags(this.A === 0, 0, 0, 0);
+      } else if (op === 7) { // CP
+        const r = a - val;
+        this.setFlags((r & 0xFF) === 0, 1, (a & 0xF) < (val & 0xF), a < val);
+      }
+    }
+
+    cond(cc) {
+      return cc === 0 ? !this.fZ : cc === 1 ? !!this.fZ : cc === 2 ? !this.fC : !!this.fC;
+    }
+
+    step() {
+      const pending = this.ie & this.iflag & 0x1F;
+      if (this.halted) {
+        if (pending) {
+          this.halted = false;
+        } else {
+          this.tickM();
+          return;
+        }
+      }
+
+      if (this.IME && pending) {
+        for (let i = 0; i < 5; i++) {
+          if (pending & (1 << i)) {
+            this.IME = false;
+            this.eiDelay = 0;
+            this.iflag &= ~(1 << i);
+            this.tickM(); this.tickM();
+            this.push16(this.PC);
+            this.PC = 0x0040 + i * 8;
+            return;
+          }
+        }
+      }
+
+      const enableImeAfter = this.eiDelay > 0;
+      if (this.eiDelay > 0) this.eiDelay = 0;
+
+      const op = this.fetch8();
+      this._execOp(op);
+
+      if (enableImeAfter && this.eiDelay === 0 && op !== 0xF3) {
+        this.IME = true;
+      }
+    }
+
+    _execOp(op) {
+      if (op === 0x00) return; // NOP
+      if (op === 0x76) { // HALT
+        if (!this.IME && (this.ie & this.iflag & 0x1F)) this.haltBug = true;
+        else this.halted = true;
+        return;
+      }
+      if (op === 0x10) { this.fetch8(); return; } // STOP
+
+      // 0x40..0x7F LD r, r'
+      if (op >= 0x40 && op <= 0x7F) {
+        this.setR8((op >> 3) & 7, this.getR8(op & 7));
+        return;
+      }
+      // 0x80..0xBF ALU A, r
+      if (op >= 0x80 && op <= 0xBF) {
+        this.alu((op >> 3) & 7, this.getR8(op & 7));
+        return;
+      }
+
+      const x = op >> 6, y = (op >> 3) & 7, z = op & 7, p = y >> 1, q = y & 1;
+
+      if (x === 0) {
+        if (z === 0) {
+          if (y === 1) { // LD (a16), SP
+            const a = this.fetch16();
+            this.write8(a, this.SP & 0xFF); this.write8((a + 1) & 0xFFFF, this.SP >> 8);
+          } else if (y >= 3) { // JR (y=3) / JR cc (y=4..7)
+            const off = (this.fetch8() << 24) >> 24;
+            if (y === 3 || this.cond(y - 4)) { this.tickM(); this.PC = (this.PC + off) & 0xFFFF; }
+          }
+          return;
+        }
+        if (z === 1) {
+          if (q === 0) this.setR16(p, this.fetch16());
+          else { // ADD HL, rr
+            const hl = (this.H << 8) | this.L, rr = this.getR16(p);
+            const r = hl + rr;
+            this.tickM();
+            this.setFlags(this.fZ, 0, ((hl & 0xFFF) + (rr & 0xFFF)) > 0xFFF, r > 0xFFFF);
+            this.H = (r >> 8) & 0xFF; this.L = r & 0xFF;
+          }
+          return;
+        }
+        if (z === 2) {
+          let addr = p === 0 ? ((this.B << 8) | this.C) : p === 1 ? ((this.D << 8) | this.E) : ((this.H << 8) | this.L);
+          if (q === 0) this.write8(addr, this.A);
+          else this.A = this.read8(addr);
+          if (p >= 2) {
+            const hl = (addr + (p === 2 ? 1 : -1)) & 0xFFFF;
+            this.H = hl >> 8; this.L = hl & 0xFF;
+          }
+          return;
+        }
+        if (z === 3) {
+          this.tickM();
+          this.setR16(p, (this.getR16(p) + (q ? -1 : 1)) & 0xFFFF);
+          return;
+        }
+        if (z === 4 || z === 5) { // INC / DEC r8
+          const inc = z === 4;
+          const v = this.getR8(y);
+          const r = (v + (inc ? 1 : -1)) & 0xFF;
+          const h = inc ? ((v & 0xF) === 0xF) : ((v & 0xF) === 0);
+          this.setFlags(r === 0, inc ? 0 : 1, h, this.fC);
+          this.setR8(y, r);
+          return;
+        }
+        if (z === 6) { this.setR8(y, this.fetch8()); return; }
+        // z === 7
+        if (y === 0) { const b = this.A >> 7; this.A = ((this.A << 1) | b) & 0xFF; this.setFlags(0,0,0,b); }
+        else if (y === 1) { const b = this.A & 1; this.A = (this.A >> 1) | (b << 7); this.setFlags(0,0,0,b); }
+        else if (y === 2) { const b = this.A >> 7; this.A = ((this.A << 1) | this.fC) & 0xFF; this.setFlags(0,0,0,b); }
+        else if (y === 3) { const b = this.A & 1; this.A = (this.A >> 1) | (this.fC << 7); this.setFlags(0,0,0,b); }
+        else if (y === 4) { // DAA
+          let a = this.A, c = this.fC;
+          if (!this.fN) {
+            if (c || a > 0x99) { a += 0x60; c = 1; }
+            if (this.fH || (a & 0x0F) > 9) a += 0x06;
+          } else {
+            if (c) a -= 0x60;
+            if (this.fH) a -= 0x06;
+          }
+          this.A = a & 0xFF;
+          this.setFlags(this.A === 0, this.fN, 0, c);
+        }
+        else if (y === 5) { this.A ^= 0xFF; this.setFlags(this.fZ, 1, 1, this.fC); }
+        else if (y === 6) { this.setFlags(this.fZ, 0, 0, 1); }
+        else { this.setFlags(this.fZ, 0, 0, this.fC ^ 1); }
+        return;
+      }
+
+      // x === 3
+      if (op === 0xCB) { this._execCB(this.fetch8()); return; }
+      if (op === 0xF3) { this.IME = false; this.eiDelay = 0; return; } // DI
+      if (op === 0xFB) { this.eiDelay = 1; return; } // EI
+
+      if (z === 0) {
+        if (y < 4) { this.tickM(); if (this.cond(y)) { this.PC = this.pop16(); this.tickM(); } }
+        else if (y === 4) this.write8(0xFF00 | this.fetch8(), this.A);
+        else if (y === 5) {
+          const e = (this.fetch8() << 24) >> 24;
+          const u = e & 0xFF;
+          this.setFlags(0, 0, ((this.SP & 0xF) + (u & 0xF)) > 0xF, ((this.SP & 0xFF) + u) > 0xFF);
+          this.tickM(); this.tickM();
+          this.SP = (this.SP + e) & 0xFFFF;
+        }
+        else if (y === 6) this.A = this.read8(0xFF00 | this.fetch8());
+        else {
+          const e = (this.fetch8() << 24) >> 24;
+          const u = e & 0xFF;
+          this.setFlags(0, 0, ((this.SP & 0xF) + (u & 0xF)) > 0xF, ((this.SP & 0xFF) + u) > 0xFF);
+          this.tickM();
+          const r = (this.SP + e) & 0xFFFF;
+          this.H = r >> 8; this.L = r & 0xFF;
+        }
+        return;
+      }
+      if (z === 1) {
+        if (q === 0) this.setR16Stk(p, this.pop16());
+        else if (p === 0) { this.PC = this.pop16(); this.tickM(); }
+        else if (p === 1) { this.PC = this.pop16(); this.tickM(); this.IME = true; }
+        else if (p === 2) { this.PC = (this.H << 8) | this.L; }
+        else { this.tickM(); this.SP = (this.H << 8) | this.L; }
+        return;
+      }
+      if (z === 2) {
+        if (y < 4) { const a = this.fetch16(); if (this.cond(y)) { this.tickM(); this.PC = a; } }
+        else if (y === 4) this.write8(0xFF00 | this.C, this.A);
+        else if (y === 5) this.write8(this.fetch16(), this.A);
+        else if (y === 6) this.A = this.read8(0xFF00 | this.C);
+        else this.A = this.read8(this.fetch16());
+        return;
+      }
+      if (z === 3 && y === 0) { const a = this.fetch16(); this.tickM(); this.PC = a; return; }
+      if (z === 4 && y < 4) { const a = this.fetch16(); if (this.cond(y)) { this.push16(this.PC); this.PC = a; } return; }
+      if (z === 5) {
+        if (q === 0) this.push16(this.getR16Stk(p));
+        else if (p === 0) { const a = this.fetch16(); this.push16(this.PC); this.PC = a; }
+        return;
+      }
+      if (z === 6) { this.alu(y, this.fetch8()); return; }
+      if (z === 7) { this.push16(this.PC); this.PC = y * 8; return; }
+    }
+
+    _execCB(op) {
+      const x = op >> 6, y = (op >> 3) & 7, z = op & 7;
+      let v = this.getR8(z);
+      if (x === 0) {
+        let c = 0;
+        if (y === 0) { c = v >> 7; v = ((v << 1) | c) & 0xFF; }
+        else if (y === 1) { c = v & 1; v = (v >> 1) | (c << 7); }
+        else if (y === 2) { c = v >> 7; v = ((v << 1) | this.fC) & 0xFF; }
+        else if (y === 3) { c = v & 1; v = (v >> 1) | (this.fC << 7); }
+        else if (y === 4) { c = v >> 7; v = (v << 1) & 0xFF; }
+        else if (y === 5) { c = v & 1; v = (v >> 1) | (v & 0x80); }
+        else if (y === 6) { c = 0; v = ((v & 0xF) << 4) | (v >> 4); }
+        else { c = v & 1; v = v >> 1; }
+        this.setFlags(v === 0, 0, 0, c);
+        this.setR8(z, v);
+      } else if (x === 1) {
+        this.setFlags(((v >> y) & 1) === 0, 0, 1, this.fC);
+      } else if (x === 2) {
+        this.setR8(z, v & ~(1 << y));
+      } else {
+        this.setR8(z, v | (1 << y));
+      }
+    }
+
+    runFrame(maxSteps = 80000) {
+      this.frameReady = false;
+      let steps = 0;
+      while (!this.frameReady && steps < maxSteps) {
+        this.step();
+        steps++;
+        if (this.breakpoints.has(this.PC)) return 'BREAKPOINT';
+      }
+      return 'FRAME';
+    }
+  }
+
+  // ---- SM83 Disassembler for Split-Pane Debugger ----
+  const R8_NAMES = ['B', 'C', 'D', 'E', 'H', 'L', '(HL)', 'A'];
+  const R16_NAMES = ['BC', 'DE', 'HL', 'SP'];
+  const R16S_NAMES = ['BC', 'DE', 'HL', 'AF'];
+  const ALU_NAMES = ['ADD A,', 'ADC A,', 'SUB', 'SBC A,', 'AND', 'XOR', 'OR', 'CP'];
+  const CC_NAMES = ['NZ', 'Z', 'NC', 'C'];
+  const ROT_NAMES = ['RLC', 'RRC', 'RL', 'RR', 'SLA', 'SRA', 'SWAP', 'SRL'];
+  const IO_NAMES = {
+    0x00:'JOYP', 0x01:'SB', 0x02:'SC', 0x04:'DIV', 0x05:'TIMA', 0x06:'TMA', 0x07:'TAC',
+    0x0F:'IF', 0x40:'LCDC', 0x41:'STAT', 0x42:'SCY', 0x43:'SCX', 0x44:'LY', 0x45:'LYC',
+    0x46:'DMA', 0x47:'BGP', 0x48:'OBP0', 0x49:'OBP1', 0x4A:'WY', 0x4B:'WX', 0xFF:'IE'
+  };
+  function h8(v) { return '$' + (v & 0xFF).toString(16).toUpperCase().padStart(2, '0'); }
+  function h16(v) { return '$' + (v & 0xFFFF).toString(16).toUpperCase().padStart(4, '0'); }
+
+  function disassembleAt(gb, addr) {
+    const op = gb.peek(addr);
+    const b1 = gb.peek(addr + 1), b2 = gb.peek(addr + 2);
+    const a16 = b1 | (b2 << 8);
+    const r8 = (b1 << 24) >> 24;
+    let len = 1, text = `DB ${h8(op)}`;
+    if (op === 0x00) text = 'NOP';
+    else if (op === 0x76) text = 'HALT';
+    else if (op === 0x10) { len = 2; text = 'STOP'; }
+    else if (op >= 0x40 && op <= 0x7F) text = `LD ${R8_NAMES[(op>>3)&7]}, ${R8_NAMES[op&7]}`;
+    else if (op >= 0x80 && op <= 0xBF) text = `${ALU_NAMES[(op>>3)&7]} ${R8_NAMES[op&7]}`;
+    else if (op === 0xCB) {
+      len = 2;
+      const cx = b1 >> 6, cy = (b1 >> 3) & 7, cz = b1 & 7;
+      text = cx === 0 ? `${ROT_NAMES[cy]} ${R8_NAMES[cz]}` : `${['','BIT','RES','SET'][cx]} ${cy}, ${R8_NAMES[cz]}`;
+    } else {
+      const x = op >> 6, y = (op >> 3) & 7, z = op & 7, p = y >> 1, q = y & 1;
+      if (x === 0) {
+        if (z === 0 && y === 1) { len = 3; text = `LD (${h16(a16)}), SP`; }
+        else if (z === 0 && y >= 3) { len = 2; text = y === 3 ? `JR ${h16(addr+2+r8)}` : `JR ${CC_NAMES[y-4]}, ${h16(addr+2+r8)}`; }
+        else if (z === 1 && q === 0) { len = 3; text = `LD ${R16_NAMES[p]}, ${h16(a16)}`; }
+        else if (z === 1) text = `ADD HL, ${R16_NAMES[p]}`;
+        else if (z === 2) {
+          const ptr = p===0?'(BC)':p===1?'(DE)':p===2?'(HL+)':'(HL-)';
+          text = q ? `LD A, ${ptr}` : `LD ${ptr}, A`;
+        } else if (z === 3) text = `${q?'DEC':'INC'} ${R16_NAMES[p]}`;
+        else if (z === 4 || z === 5) text = `${z===4?'INC':'DEC'} ${R8_NAMES[y]}`;
+        else if (z === 6) { len = 2; text = `LD ${R8_NAMES[y]}, ${h8(b1)}`; }
+        else text = ['RLCA','RRCA','RLA','RRA','DAA','CPL','SCF','CCF'][y];
+      } else if (x === 3) {
+        if (op === 0xF3) text = 'DI';
+        else if (op === 0xFB) text = 'EI';
+        else if (z === 0 && y < 4) text = `RET ${CC_NAMES[y]}`;
+        else if (op === 0xE0) { len = 2; text = `LDH (${IO_NAMES[b1] || h8(b1)}), A`; }
+        else if (op === 0xF0) { len = 2; text = `LDH A, (${IO_NAMES[b1] || h8(b1)})`; }
+        else if (op === 0xE8 || op === 0xF8) { len = 2; text = op===0xE8 ? `ADD SP, ${r8}` : `LD HL, SP+${r8}`; }
+        else if (z === 1 && q === 0) text = `POP ${R16S_NAMES[p]}`;
+        else if (z === 1) text = ['RET','RETI','JP HL','LD SP, HL'][p];
+        else if (z === 2 && y < 4) { len = 3; text = `JP ${CC_NAMES[y]}, ${h16(a16)}`; }
+        else if (op === 0xE2) text = 'LD ($FF00+C), A';
+        else if (op === 0xF2) text = 'LD A, ($FF00+C)';
+        else if (op === 0xEA) { len = 3; text = `LD (${h16(a16)}), A`; }
+        else if (op === 0xFA) { len = 3; text = `LD A, (${h16(a16)})`; }
+        else if (op === 0xC3) { len = 3; text = `JP ${h16(a16)}`; }
+        else if (z === 4 && y < 4) { len = 3; text = `CALL ${CC_NAMES[y]}, ${h16(a16)}`; }
+        else if (z === 5 && q === 0) text = `PUSH ${R16S_NAMES[p]}`;
+        else if (op === 0xCD) { len = 3; text = `CALL ${h16(a16)}`; }
+        else if (z === 6) { len = 2; text = `${ALU_NAMES[y]} ${h8(b1)}`; }
+        else if (z === 7) text = `RST ${h8(y*8)}`;
+      }
+    }
+    const bytes = [];
+    for (let i = 0; i < len; i++) bytes.push(gb.peek(addr + i).toString(16).toUpperCase().padStart(2, '0'));
+    return { addr, len, bytes: bytes.join(' '), text };
+  }
+
+  // ---- Built-in Demo ROM Generator (Real SM83 Machine Code) ----
+  function makeBuiltinRom(kind) {
+    const rom = new Uint8Array(0x8000);
+    const title = kind === 'cpu_smoke' ? 'CPU_SANITY' : 'DMG_BOUNCE';
+    for (let i = 0; i < title.length; i++) rom[0x134 + i] = title.charCodeAt(i);
+    // Entry at 0x0100: JP 0x0150
+    rom[0x100] = 0x00; rom[0x101] = 0xC3; rom[0x102] = 0x50; rom[0x103] = 0x01;
+    let p = 0x150;
+    const emit = (...bs) => { for (const b of bs) rom[p++] = b & 0xFF; };
+    const wStr = (addr, s) => { for (let i = 0; i < s.length; i++) rom[addr + i] = s.charCodeAt(i); };
+
+    if (kind === 'cpu_smoke') {
+      // Built-in quick self-test printing to Serial Port 0xFF01
+      wStr(0x0300, 'DMG-01 OK\n');
+      emit(0x21, 0x00, 0x03);       // LD HL, $0300
+      // loop:
+      emit(0x7E);                   // LD A, (HL)
+      emit(0xB7);                   // OR A
+      emit(0x28, 0x0A);             // JR Z, done (+10)
+      emit(0xE0, 0x01);             // LDH ($01), A
+      emit(0x3E, 0x81, 0xE0, 0x02); // LD A, $81; LDH ($02), A
+      emit(0x23);                   // INC HL
+      emit(0x18, 0xF2);             // JR loop (-14)
+      // done:
+      emit(0x76, 0x18, 0xFD);       // HALT; JR -3
+      return rom;
+    }
+
+    // Playable interactive DMG demo:
+    // Writes tile art into VRAM, displays scrolling checkerboard + D-pad movable sprite + APU chime
+    // Turn off LCD safely in VBlank or direct init at boot:
+    emit(0x3E, 0x00, 0xE0, 0x40); // LD A, 0; LDH (LCDC), A
+    // Load 4 tiles at 0x8000 (0: blank, 1: checker, 2: orb sprite, 3: border)
+    const tiles = [
+      0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,
+      0xAA,0x55,0x55,0xAA,0xAA,0x55,0x55,0xAA,0xAA,0x55,0x55,0xAA,0xAA,0x55,0x55,0xAA,
+      0x3C,0x3C,0x7E,0x42,0xFF,0x81,0xFF,0x99,0xFF,0x99,0xFF,0x81,0x7E,0x42,0x3C,0x3C,
+      0xFF,0xFF,0x81,0xFF,0xBD,0xC3,0xA5,0xDB,0xA5,0xDB,0xBD,0xC3,0x81,0xFF,0xFF,0xFF
+    ];
+    for (let i = 0; i < tiles.length; i++) rom[0x0400 + i] = tiles[i];
+    emit(0x21, 0x00, 0x04, 0x11, 0x00, 0x80, 0x06, tiles.length); // HL=$0400, DE=$8000, B=64
+    // copyTiles:
+    emit(0x2A, 0x12, 0x13, 0x05, 0x20, 0xFA); // LDI A,(HL); LD (DE),A; INC DE; DEC B; JR NZ,-6
+    // Fill BG tilemap 0x9800..0x9BFF with subtle tile 1 / 3 pattern
+    emit(0x21, 0x00, 0x98, 0x01, 0x00, 0x04); // HL=$9800, BC=$0400
+    // fillMap:
+    emit(0x7D, 0xAC, 0xE6, 0x04, 0x28, 0x04, 0x3E, 0x01, 0x18, 0x02, 0x3E, 0x00); // pattern
+    emit(0x22, 0x0B, 0x78, 0xB1, 0x20, 0xEF); // LDI (HL),A; DEC BC; LD A,B; OR C; JR NZ,-17
+    // Init OAM sprite 0 in HRAM vars: C000=X(80), C001=Y(72), C002=VX(1), C003=VY(1)
+    emit(0x3E, 80, 0xEA, 0x00, 0xC0, 0x3E, 72, 0xEA, 0x01, 0xC0);
+    emit(0x3E, 1, 0xEA, 0x02, 0xC0, 0xEA, 0x03, 0xC0);
+    // Palettes + Audio enable + LCD on (BG + OBJ + 8000)
+    emit(0x3E, 0xE4, 0xE0, 0x47, 0xE0, 0x48);
+    emit(0x3E, 0x80, 0xE0, 0x26, 0x3E, 0x77, 0xE0, 0x24, 0x3E, 0xFF, 0xE0, 0x25);
+    emit(0x3E, 0x93, 0xE0, 0x40); // LCDC = $93
+    // Main loop: wait for LY == 144
+    const loopAddr = p;
+    emit(0xF0, 0x44, 0xFE, 144, 0x20, 0xFA); // waitVBlank
+    // Scroll SCX += 1 gently on alternate frames via $C004 counter
+    emit(0xFA, 0x04, 0xC0, 0x3C, 0xEA, 0x04, 0xC0);
+    emit(0xE6, 0x01, 0x20, 0x04, 0xF0, 0x43, 0x3C, 0xE0, 0x43);
+    // Read JOYP D-Pad (P14 low = $20)
+    emit(0x3E, 0x20, 0xE0, 0x00, 0xF0, 0x00, 0x47); // B = JOYP
+    emit(0xFA, 0x00, 0xC0); // A = X
+    emit(0xCB, 0x40, 0x20, 0x01, 0x3C); // BIT 0,B (Right) -> INC A
+    emit(0xCB, 0x48, 0x20, 0x01, 0x3D); // BIT 1,B (Left)  -> DEC A
+    emit(0xEA, 0x00, 0xC0, 0xEA, 0x01, 0xFE); // Save X & OAM[1]
+    emit(0xFA, 0x01, 0xC0); // A = Y
+    emit(0xCB, 0x50, 0x20, 0x01, 0x3D); // BIT 2,B (Up)   -> DEC A
+    emit(0xCB, 0x58, 0x20, 0x01, 0x3C); // BIT 3,B (Down) -> INC A
+    emit(0xEA, 0x01, 0xC0, 0xEA, 0x00, 0xFE); // Save Y & OAM[0]
+    emit(0x3E, 0x02, 0xEA, 0x02, 0xFE);       // OAM[2] = Tile 2
+    // Wait until LY != 144 then loop
+    emit(0xF0, 0x44, 0xFE, 144, 0x28, 0xFA);
+    emit(0xC3, loopAddr & 0xFF, loopAddr >> 8);
+    return rom;
+  }
+
+  root.DMG = { GameBoy, Cartridge, disassembleAt, makeBuiltinRom, DMG_PALETTE_RGBA };
+})(typeof globalThis !== 'undefined' ? globalThis : window);
+</script>
+
+<script>
+(function () {
+  if (typeof document === 'undefined') return;
+  const { GameBoy, disassembleAt, makeBuiltinRom, DMG_PALETTE_RGBA } = window.DMG;
+
+  let gb = new GameBoy(makeBuiltinRom('demo'), onSerial);
+  let running = true;
+  let activeTab = 'hex';
+  let lastTime = performance.now(), lastStep = performance.now(), framesSince = 0, fps = 0;
+  const FRAME_MS = 1000 / 59.7275;
+
+  const lcdCtx = document.getElementById('lcd').getContext('2d');
+  const lcdImg = lcdCtx.createImageData(160, 144);
+  const vramCtx = document.getElementById('vram').getContext('2d');
+  const vramImg = vramCtx.createImageData(128, 96);
+
+  function onSerial(_ch, full) {
+    const el = document.getElementById('serial-out');
+    el.textContent = full;
+    el.scrollTop = el.scrollHeight;
+  }
+
+  function hex(v, n = 4) { return v.toString(16).toUpperCase().padStart(n, '0'); }
+
+  function renderScreen() {
+    lcdImg.data.set(gb.frameBuffer);
+    lcdCtx.putImageData(lcdImg, 0, 0);
+  }
+
+  function refreshDebugger() {
+    document.getElementById('rom-title').textContent = gb.cart.title;
+    document.getElementById('status-badge').textContent = running ? 'RUNNING' : 'PAUSED';
+    document.getElementById('btn-run').textContent = running ? 'Pause' : 'Run';
+    document.getElementById('cyc-lbl').textContent = `${gb.mCycles} M-cyc`;
+    document.getElementById('fps-lbl').textContent = `${fps} FPS | LY=${gb.ly}`;
+
+    const regs = [
+      ['AF', hex((gb.A << 8) | gb.F)], ['BC', hex((gb.B << 8) | gb.C)],
+      ['DE', hex((gb.D << 8) | gb.E)], ['HL', hex((gb.H << 8) | gb.L)],
+      ['SP', hex(gb.SP)], ['PC', hex(gb.PC)],
+      ['LCDC', hex(gb.lcdc, 2)], ['STAT', hex(gb.peek(0xFF41), 2)],
+      ['DIV', hex(gb.peek(0xFF04), 2)], ['TIMA', hex(gb.tima, 2)],
+      ['IE', hex(gb.ie, 2)], ['IF', hex(gb.iflag, 2)]
+    ];
+    document.getElementById('regs').innerHTML = regs.map(
+      ([k, v]) => `<div class="reg-box"><span class="reg-k">${k}</span><span>$${v}</span></div>`
+    ).join('');
+
+    document.getElementById('flags').innerHTML = [
+      ['Z', gb.fZ], ['N', gb.fN], ['H', gb.fH], ['C', gb.fC], ['IME', gb.IME ? 1 : 0], ['HALT', gb.halted ? 1 : 0]
+    ].map(([k, on]) => `<span class="flag ${on ? 'on' : ''}">${k}:${on ? 1 : 0}</span>`).join('');
+
+    // Disassembly window starting slightly before or at PC
+    let addr = gb.PC;
+    const rows = [];
+    for (let i = 0; i < 18; i++) {
+      const d = disassembleAt(gb, addr);
+      const isBp = gb.breakpoints.has(d.addr);
+      const isPc = d.addr === gb.PC;
+      rows.push(
+        `<div class="d-row ${isPc ? 'pc' : ''}" data-addr="${d.addr}">` +
+        `<span class="bp">${isBp ? '●' : ''}</span>` +
+        `<span>$${hex(d.addr)}</span>` +
+        `<span class="bytes">${d.bytes}</span>` +
+        `<span>${d.text}</span></div>`
+      );
+      addr = (addr + d.len) & 0xFFFF;
+    }
+    document.getElementById('disasm').innerHTML = rows.join('');
+
+    const bps = Array.from(gb.breakpoints).sort((a, b) => a - b);
+    document.getElementById('bp-list').textContent = bps.length ? bps.map(a => '$' + hex(a)).join(', ') : 'None set';
+
+    if (activeTab === 'hex') {
+      const base = gb.PC & 0xFFF0;
+      let txt = '';
+      for (let r = 0; r < 10; r++) {
+        const ra = (base + r * 16) & 0xFFFF;
+        let bs = '', asc = '';
+        for (let c = 0; c < 16; c++) {
+          const v = gb.peek(ra + c);
+          bs += hex(v, 2) + ' ';
+          asc += (v >= 32 && v < 127) ? String.fromCharCode(v) : '.';
+        }
+        txt += `$${hex(ra)}: ${bs} |${asc}|\n`;
+      }
+      document.getElementById('tab-hex').textContent = txt;
+    } else if (activeTab === 'vram') {
+      for (let t = 0; t < 192; t++) {
+        const tx = (t % 16) * 8, ty = Math.floor(t / 16) * 8;
+        for (let row = 0; row < 8; row++) {
+          const lo = gb.vram[t * 16 + row * 2], hi = gb.vram[t * 16 + row * 2 + 1];
+          for (let col = 0; col < 8; col++) {
+            const bit = 7 - col;
+            const cid = (((hi >> bit) & 1) << 1) | ((lo >> bit) & 1);
+            const rgba = DMG_PALETTE_RGBA[cid];
+            const idx = ((ty + row) * 128 + (tx + col)) * 4;
+            vramImg.data[idx] = rgba[0]; vramImg.data[idx+1] = rgba[1];
+            vramImg.data[idx+2] = rgba[2]; vramImg.data[idx+3] = 255;
+          }
+        }
+      }
+      vramCtx.putImageData(vramImg, 0, 0);
+    } else if (activeTab === 'oam') {
+      let txt = 'IDX   Y    X   TILE  ATTR\n';
+      for (let i = 0; i < 16; i++) {
+        txt += `#${String(i).padStart(2,'0')}  ${String(gb.oam[i*4]-16).padStart(3)}  ${String(gb.oam[i*4+1]-8).padStart(3)}   $${hex(gb.oam[i*4+2],2)}   $${hex(gb.oam[i*4+3],2)}\n`;
+      }
+      document.getElementById('tab-oam').textContent = txt;
+    }
+  }
+
+  function loop(now) {
+    requestAnimationFrame(loop);
+    if (!running) { lastStep = now; return; }
+    let elapsed = Math.min(now - lastStep, FRAME_MS * 3);
+    while (elapsed >= FRAME_MS) {
+      lastStep += FRAME_MS;
+      elapsed -= FRAME_MS;
+      const reason = gb.runFrame();
+      renderScreen();
+      framesSince++;
+      if (reason === 'BREAKPOINT') { running = false; refreshDebugger(); break; }
+    }
+    if (now - lastTime >= 500) {
+      fps = Math.round((framesSince * 1000) / (now - lastTime));
+      framesSince = 0; lastTime = now;
+      refreshDebugger();
+    }
+  }
+
+  function loadRom(bytes) {
+    const bps = new Set(gb.breakpoints);
+    document.getElementById('serial-out').textContent = 'Waiting for serial output...';
+    gb = new GameBoy(bytes, onSerial);
+    gb.breakpoints = bps;
+    gb.runFrame();
+    renderScreen();
+    refreshDebugger();
+  }
+
+  // UI Events
+  document.getElementById('btn-run').onclick = () => { running = !running; refreshDebugger(); };
+  document.getElementById('btn-step').onclick = () => { running = false; gb.step(); renderScreen(); refreshDebugger(); };
+  document.getElementById('btn-scanline').onclick = () => {
+    running = false;
+    const ly0 = gb.ly;
+    for (let i = 0; i < 400 && gb.ly === ly0; i++) gb.step();
+    renderScreen(); refreshDebugger();
+  };
+  document.getElementById('btn-frame').onclick = () => { running = false; gb.runFrame(); renderScreen(); refreshDebugger(); };
+  document.getElementById('btn-reset').onclick = () => { gb.reset(); gb.serialLog = ''; document.getElementById('serial-out').textContent = ''; renderScreen(); refreshDebugger(); };
+  document.getElementById('btn-clear-serial').onclick = () => { gb.serialLog = ''; document.getElementById('serial-out').textContent = ''; };
+  document.getElementById('btn-clear-bp').onclick = () => { gb.breakpoints.clear(); refreshDebugger(); };
+  document.getElementById('btn-add-bp').onclick = () => {
+    const v = parseInt(document.getElementById('bp-input').value.replace(/^0x|\$/i, ''), 16);
+    if (!Number.isNaN(v)) { gb.breakpoints.add(v & 0xFFFF); refreshDebugger(); }
+  };
+  document.getElementById('disasm').onclick = (e) => {
+    const row = e.target.closest('.d-row');
+    if (!row) return;
+    const addr = Number(row.dataset.addr);
+    if (gb.breakpoints.has(addr)) gb.breakpoints.delete(addr);
+    else gb.breakpoints.add(addr);
+    refreshDebugger();
+  };
+  document.getElementById('rom-select').onchange = (e) => loadRom(makeBuiltinRom(e.target.value));
+  document.getElementById('rom-file').onchange = async (e) => {
+    const f = e.target.files[0];
+    if (f) loadRom(new Uint8Array(await f.arrayBuffer()));
+  };
+  const dz = document.getElementById('dropzone');
+  dz.ondragover = (e) => { e.preventDefault(); dz.style.borderColor = 'var(--accent)'; };
+  dz.ondragleave = () => { dz.style.borderColor = 'var(--border)'; };
+  dz.ondrop = async (e) => {
+    e.preventDefault(); dz.style.borderColor = 'var(--border)';
+    const f = e.dataTransfer.files[0];
+    if (f) loadRom(new Uint8Array(await f.arrayBuffer()));
+  };
+
+  document.querySelectorAll('.tabs button').forEach(btn => {
+    btn.onclick = () => {
+      document.querySelectorAll('.tabs button').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      activeTab = btn.dataset.tab;
+      document.getElementById('tab-hex').style.display = activeTab === 'hex' ? 'block' : 'none';
+      document.getElementById('vram').style.display = activeTab === 'vram' ? 'block' : 'none';
+      document.getElementById('tab-oam').style.display = activeTab === 'oam' ? 'block' : 'none';
+      refreshDebugger();
+    };
+  });
+
+  // Joypad mouse/touch + keyboard
+  document.querySelectorAll('[data-btn]').forEach(b => {
+    const k = b.dataset.btn;
+    b.onmousedown = b.ontouchstart = (e) => { e.preventDefault(); gb.setButton(k, true); };
+    b.onmouseup = b.onmouseleave = b.ontouchend = () => gb.setButton(k, false);
+  });
+  const keyMap = { ArrowRight:'right', ArrowLeft:'left', ArrowUp:'up', ArrowDown:'down', KeyZ:'a', KeyX:'b', Enter:'start', ShiftLeft:'select', ShiftRight:'select' };
+  window.addEventListener('keydown', (e) => { if (keyMap[e.code]) { e.preventDefault(); gb.setButton(keyMap[e.code], true); } });
+  window.addEventListener('keyup', (e) => { if (keyMap[e.code]) gb.setButton(keyMap[e.code], false); });
+
+  // Web Audio API APU output
+  document.getElementById('btn-audio').onclick = () => {
+    const apu = gb.apu;
+    if (!apu.ctx) {
+      apu.ctx = new (window.AudioContext || window.webkitAudioContext)();
+      apu.node = apu.ctx.createScriptProcessor(1024, 0, 1);
+      apu.node.onaudioprocess = (ev) => {
+        const out = ev.outputBuffer.getChannelData(0);
+        const sr = apu.ctx.sampleRate;
+        for (let i = 0; i < out.length; i++) out[i] = apu.enabled ? gb.apu.sample(sr) : 0;
+      };
+      apu.node.connect(apu.ctx.destination);
+    }
+    if (apu.ctx.state === 'suspended') apu.ctx.resume();
+    apu.enabled = !apu.enabled;
+    document.getElementById('btn-audio').textContent = `Audio: ${apu.enabled ? 'ON' : 'OFF'}`;
+  };
+
+  gb.runFrame();
+  renderScreen();
+  refreshDebugger();
+  requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>
