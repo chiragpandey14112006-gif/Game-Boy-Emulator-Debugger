@@ -1,8 +1,3 @@
-##Game Boy Emulator Debugger
-
-
-
-
 # emu.html — DMG-01 Game Boy Emulator & Debugger
 
 [![Tech](https://img.shields.io/badge/Stack-Vanilla%20HTML%20%7C%20CSS%20%7C%20JS-f7df1e?style=flat-square&logo=javascript&logoColor=black)](#quick-start)
